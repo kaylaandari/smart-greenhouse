@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Greenhouse Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; background: #eef3ef; color: #1f2d24; }
+    header { background: #16562e; color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 20px; }
+    button { cursor: pointer; border: 0; border-radius: 6px; padding: 10px 18px; font-size: 14px; background: #16562e; color: #fff; }
+    button.logout { background: #c0392b; }
+    .hidden { display: none; }
+
+    /* Login */
+    #loginBox { max-width: 340px; margin: 80px auto; background: #fff; padding: 28px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.1); }
+    #loginBox h2 { margin-top: 0; text-align: center; }
+    #loginBox input { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #bbb; border-radius: 6px; }
+    #loginBox button { width: 100%; margin-top: 8px; }
+    #loginMsg { color: #c0392b; font-size: 14px; min-height: 20px; margin-top: 8px; text-align: center; }
+
+    /* Dashboard */
+    main { padding: 20px; max-width: 1000px; margin: 0 auto; }
+    h2 { margin-top: 0; text-align: left; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px;}
+    .card { background: #fff; border-radius: 10px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+    .card .label { font-size: 13px; color: #667; }
+    .card .value { font-size: 30px; font-weight: bold; margin: 6px 0; }
+    .card .status { font-size: 14px; font-weight: bold; }
+    .card .status:empty::before { content: "\00a0"; }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 16px; }
+    .charts .card canvas { width: 100% !important; }
+    #updated { margin-top: 12px; font-size: 13px; color: #667; }
+    .ok { color: #1e8449; } .warn { color: #d68910; } .bad { color: #c0392b; } .info { color: #2471a3; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Smart Greenhouse</h1>
+  <button id="btnLogout" class="logout hidden">Logout</button>
+</header>
+<div id="loginBox">
+  <h2>Login</h2>
+  <input type="email" id="email" placeholder="Email">
+  <input type="password" id="password" placeholder="Password">
+  <button id="btnLogin">Login</button>
+  <div id="loginMsg"></div>
+</div>
+<main id="dashboard" class="hidden">
+  <h2>Dashboard</h2>
+    <div class="cards">
+    <div class="card"><div class="label">Suhu</div><div class="value" id="vTemp">--</div><div class="status" id="sTemp"></div></div>
+    <div class="card"><div class="label">Kelembaban Udara</div><div class="value" id="vHum">--</div><div class="status" id="sHum"></div></div>
+    <div class="card"><div class="label">Kelembaban Tanah</div><div class="value" id="vSoil">--</div><div class="status" id="sSoil"></div></div>
+    <div class="card"><div class="label">Cahaya</div><div class="value" id="vLight">--</div><div class="status" id="sLight"></div></div>
+    <div class="card"><div class="label">LED</div><div class="value" id="vLed">--</div><div class="status" id="sLed"></div></div>
+  </div>
+
+  <div class="charts">
+    <div class="card"><div class="label">Grafik Suhu (°C)</div><canvas id="chartTemp"></canvas></div>
+    <div class="card"><div class="label">Grafik Kelembaban Tanah (%)</div><canvas id="chartSoil"></canvas></div>
+  </div>
+
+  <div id="updated">Menunggu data...</div>
+</main>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged }
+    from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+  import { getDatabase, ref, onValue }
+    from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+    apiKey: "AIzaSyDWb8uIzeYpEySyXbmzOSkPPcRx0duJlM8",
+    authDomain: "smart-greenhouse-kayla.firebaseapp.com",
+    databaseURL: "https://smart-greenhouse-kayla-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "smart-greenhouse-kayla",
+    storageBucket: "smart-greenhouse-kayla.firebasestorage.app",
+    messagingSenderId: "187555279425",
+    appId: "1:187555279425:web:c850b23f0099078f01ccc0"
+  };
+
+  const app  = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db   = getDatabase(app);
+
+  const $ = (id) => document.getElementById(id);
+
+  // GRAFIK
+  const MAX_POINTS = 20;
+  function buatGrafik(canvasId, label, warna) {
+    return new Chart($(canvasId), {
+      type: "line",
+      data: { labels: [], datasets: [{ label, data: [], borderColor: warna, backgroundColor: warna + "33", tension: 0.3, fill: true }] },
+      options: { animation: false, scales: { y: { beginAtZero: false } } }
+    });
+  }
+  const chartTemp = buatGrafik("chartTemp", "Suhu (°C)", "#e67e22");
+  const chartSoil = buatGrafik("chartSoil", "Kelembaban Tanah (%)", "#2471a3");
+
+  function tambahTitik(chart, nilai) {
+    const jam = new Date().toLocaleTimeString("id-ID");
+    chart.data.labels.push(jam);
+    chart.data.datasets[0].data.push(nilai);
+    if (chart.data.labels.length > MAX_POINTS) {
+      chart.data.labels.shift();
+      chart.data.datasets[0].data.shift();
+    }
+    chart.update();
+  }
+
+  // STATUS (TEXT)
+  function statusTanah(v) {
+    if (v < 30) return ["Kering", "bad"];
+    if (v <= 70) return ["Cukup", "ok"];
+    return ["Basah", "info"];
+  }
+  function statusCahaya(v) {
+    if (v < 30) return ["Redup", "warn"];
+    if (v <= 70) return ["Cukup", "ok"];
+    return ["Terang", "info"];
+  }
+  function setStatus(id, [teks, kelas]) {
+    const el = $(id);
+    el.textContent = teks;
+    el.className = "status " + kelas;
+  }
+
+  // LOGIN / LOGOUT
+  $("btnLogin").addEventListener("click", async () => {
+    $("loginMsg").textContent = "";
+    try {
+      await signInWithEmailAndPassword(auth, $("email").value.trim(), $("password").value);
+    } catch (err) {
+      $("loginMsg").textContent = "Login gagal: email atau password salah.";
+    }
+  });
+  $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnLogin").click(); });
+  $("btnLogout").addEventListener("click", () => signOut(auth));
+
+  // STATUS LOGIN
+  let berlangganan = false;
+  onAuthStateChanged(auth, (user) => {
+    if (user) {
+      $("loginBox").classList.add("hidden");
+      $("dashboard").classList.remove("hidden");
+      $("btnLogout").classList.remove("hidden");
+      if (!berlangganan) { mulaiBacaData(); berlangganan = true; }
+    } else {
+      $("loginBox").classList.remove("hidden");
+      $("dashboard").classList.add("hidden");
+      $("btnLogout").classList.add("hidden");
+      $("password").value = "";
+    }
+  });
+
+  // BACA DATA REALTIME
+  function mulaiBacaData() {
+    onValue(ref(db, "/greenhouse/sensors"), (snap) => {
+      const d = snap.val();
+      if (!d) { $("updated").textContent = "Belum ada data di /greenhouse/sensors"; return; }
+
+      const suhu = Number(d.temperature), hum = Number(d.humidity);
+      const cahaya = Number(d.lightLevel), tanah = Number(d.soilMoisture);
+
+      $("vTemp").textContent  = suhu.toFixed(1) + " °C";
+      $("vHum").textContent   = hum.toFixed(1) + " %";
+      $("vSoil").textContent  = tanah + " %";
+      $("vLight").textContent = cahaya + " %";
+      $("vLed").textContent   = d.led;
+      $("vLed").className     = "value " + (d.led === "ON" ? "ok" : "");
+
+      setStatus("sSoil", statusTanah(tanah));
+      setStatus("sLight", statusCahaya(cahaya));
+      $("sTemp").textContent = ""; $("sHum").textContent = "";
+
+      tambahTitik(chartTemp, suhu);
+      tambahTitik(chartSoil, tanah);
+
+      $("updated").textContent = "Terakhir diperbarui: " + new Date().toLocaleTimeString("id-ID");
+    });
+  }
+</script>
+</body>
+</html>
