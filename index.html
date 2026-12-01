@@ -185,11 +185,20 @@
     });
   }
 
-  $("btnAuto").addEventListener("click",   () => update(kontrolRef, { mode: "auto" }));
-  $("btnManual").addEventListener("click", () => update(kontrolRef, { mode: "manual", led: "OFF" }));
-  $("btnOn").addEventListener("click",     () => update(kontrolRef, { mode: "manual", led: "ON" }));
-  $("btnOff").addEventListener("click",    () => update(kontrolRef, { mode: "manual", led: "OFF" }));
+    function kirim(data) {
+    update(kontrolRef, data)
+      .then(() => console.log("Terkirim ke Firebase:", data))
+      .catch((err) => {
+        console.error(err);
+        alert("Gagal menulis ke Firebase: " + (err.code || err.message));
+      });
+  }
 
+  $("btnAuto").addEventListener("click",   () => kirim({ mode: "auto" }));
+  $("btnManual").addEventListener("click", () => kirim({ mode: "manual", led: "OFF" }));
+  $("btnOn").addEventListener("click",     () => kirim({ mode: "manual", led: "ON" }));
+  $("btnOff").addEventListener("click",    () => kirim({ mode: "manual", led: "OFF" }));
+  
   // STATUS LOGIN
   let berlangganan = false;
   onAuthStateChanged(auth, (user) => {
