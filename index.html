@@ -34,6 +34,14 @@
     .charts .card canvas { width: 100% !important; }
     #updated { margin-top: 12px; font-size: 13px; color: #667; }
     .ok { color: #1e8449; } .warn { color: #d68910; } .bad { color: #c0392b; } .info { color: #2471a3; }
+
+    .control { margin-top: 16px; }
+    .ctrl-row { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+    button.mode, button.act { background: #cfd8d2; color: #1f2d24; }
+    button.mode.active { background: #16562e; color: #fff; }
+    button.act.active { background: #d68910; color: #fff; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    #modeInfo { font-size: 13px; color: #667; }
   </style>
 </head>
 <body>
@@ -59,6 +67,19 @@
     <div class="card"><div class="label">LED</div><div class="value" id="vLed">--</div><div class="status" id="sLed"></div></div>
   </div>
 
+    <div class="card control">
+    <div class="label">Kontrol Lampu Tumbuh (LED)</div>
+    <div class="ctrl-row">
+      <button id="btnAuto" class="mode">Auto</button>
+      <button id="btnManual" class="mode">Manual</button>
+      <span id="modeInfo"></span>
+    </div>
+    <div class="ctrl-row">
+      <button id="btnOn" class="act">LED ON</button>
+      <button id="btnOff" class="act">LED OFF</button>
+    </div>
+  </div>
+
   <div class="charts">
     <div class="card"><div class="label">Grafik Suhu (°C)</div><canvas id="chartTemp"></canvas></div>
     <div class="card"><div class="label">Grafik Kelembaban Tanah (%)</div><canvas id="chartSoil"></canvas></div>
@@ -71,10 +92,10 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
   import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged }
     from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-  import { getDatabase, ref, onValue }
+  import { getDatabase, ref, onValue, update }
     from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-    const firebaseConfig = {
+  const firebaseConfig = {
     apiKey: "AIzaSyDWb8uIzeYpEySyXbmzOSkPPcRx0duJlM8",
     authDomain: "smart-greenhouse-kayla.firebaseapp.com",
     databaseURL: "https://smart-greenhouse-kayla-default-rtdb.asia-southeast1.firebasedatabase.app",
@@ -142,6 +163,33 @@
   $("password").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnLogin").click(); });
   $("btnLogout").addEventListener("click", () => signOut(auth));
 
+  // KONTROL MANUAL / AUTO
+  const kontrolRef = ref(db, "/greenhouse/control");
+
+  // Membaca status kontrol dari Firebase, lalu memperbarui tampilan tombol
+  function mulaiBacaKontrol() {
+    onValue(kontrolRef, (snap) => {
+      const c = snap.val() || {};
+      const manual = c.mode === "manual";
+      const ledCmd = c.led === "ON" ? "ON" : "OFF";
+
+      $("btnAuto").classList.toggle("active", !manual);
+      $("btnManual").classList.toggle("active", manual);
+      $("btnOn").classList.toggle("active", manual && ledCmd === "ON");
+      $("btnOff").classList.toggle("active", manual && ledCmd === "OFF");
+      $("btnOn").disabled = !manual;
+      $("btnOff").disabled = !manual;
+      $("modeInfo").textContent = manual
+        ? "Mode manual: LED mengikuti tombol"
+        : "Mode otomatis: LED nyala jika cahaya < 30 %, padam jika > 40 %";
+    });
+  }
+
+  $("btnAuto").addEventListener("click",   () => update(kontrolRef, { mode: "auto" }));
+  $("btnManual").addEventListener("click", () => update(kontrolRef, { mode: "manual", led: "OFF" }));
+  $("btnOn").addEventListener("click",     () => update(kontrolRef, { mode: "manual", led: "ON" }));
+  $("btnOff").addEventListener("click",    () => update(kontrolRef, { mode: "manual", led: "OFF" }));
+
   // STATUS LOGIN
   let berlangganan = false;
   onAuthStateChanged(auth, (user) => {
@@ -149,7 +197,7 @@
       $("loginBox").classList.add("hidden");
       $("dashboard").classList.remove("hidden");
       $("btnLogout").classList.remove("hidden");
-      if (!berlangganan) { mulaiBacaData(); berlangganan = true; }
+      if (!berlangganan) { mulaiBacaData(); mulaiBacaKontrol(); berlangganan = true; }
     } else {
       $("loginBox").classList.remove("hidden");
       $("dashboard").classList.add("hidden");
