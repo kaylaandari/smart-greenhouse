@@ -62,7 +62,7 @@
     <div class="cards">
     <div class="card"><div class="label">Suhu</div><div class="value" id="vTemp">--</div><div class="status" id="sTemp"></div></div>
     <div class="card"><div class="label">Kelembaban Udara</div><div class="value" id="vHum">--</div><div class="status" id="sHum"></div></div>
-    <div class="card"><div class="label">Kelembaban Tanah</div><div class="value" id="vSoil">--</div><div class="status" id="sSoil"></div></div>
+    <div class="card"><div class="label">Sensor PIR</div><div class="value" id="vMotion">--</div><div class="status" id="sMotion"></div></div>
     <div class="card"><div class="label">Cahaya</div><div class="value" id="vLight">--</div><div class="status" id="sLight"></div></div>
     <div class="card"><div class="label">LED</div><div class="value" id="vLed">--</div><div class="status" id="sLed"></div></div>
   </div>
@@ -82,7 +82,7 @@
 
   <div class="charts">
     <div class="card"><div class="label">Grafik Suhu (°C)</div><canvas id="chartTemp"></canvas></div>
-    <div class="card"><div class="label">Grafik Kelembaban Tanah (%)</div><canvas id="chartSoil"></canvas></div>
+    <div class="card"><div class="label">Grafik Intensitas Cahaya (%)</div><canvas id="chartLight"></canvas></div>
   </div>
 
   <div id="updated">Menunggu data...</div>
@@ -121,7 +121,7 @@
     });
   }
   const chartTemp = buatGrafik("chartTemp", "Suhu (°C)", "#e67e22");
-  const chartSoil = buatGrafik("chartSoil", "Kelembaban Tanah (%)", "#2471a3");
+  const chartLight = buatGrafik("chartLight", "Intensitas Cahaya (%)", "#2471a3");
 
   function tambahTitik(chart, nilai) {
     const jam = new Date().toLocaleTimeString("id-ID");
@@ -217,30 +217,85 @@
 
   // BACA DATA REALTIME
   function mulaiBacaData() {
-    onValue(ref(db, "/greenhouse/sensors"), (snap) => {
-      const d = snap.val();
-      if (!d) { $("updated").textContent = "Belum ada data di /greenhouse/sensors"; return; }
 
-      const suhu = Number(d.temperature), hum = Number(d.humidity);
-      const cahaya = Number(d.lightLevel), tanah = Number(d.soilMoisture);
+  onValue(ref(db, "/greenhouse/sensors"), (snap) => {
 
-      $("vTemp").textContent  = suhu.toFixed(1) + " °C";
-      $("vHum").textContent   = hum.toFixed(1) + " %";
-      $("vSoil").textContent  = tanah + " %";
-      $("vLight").textContent = cahaya + " %";
-      $("vLed").textContent   = d.led;
-      $("vLed").className     = "value " + (d.led === "ON" ? "ok" : "");
+    const d = snap.val();
 
-      setStatus("sSoil", statusTanah(tanah));
+    if (!d) {
+      $("updated").textContent =
+        "Menunggu data dari ESP32...";
+      return;
+    }
+
+    const suhu = Number(d.temperature);
+    const hum = Number(d.humidity);
+    const cahaya = Number(d.lightLevel);
+    const gerak = Number(d.motion);
+
+    // SUHU
+    $("vTemp").textContent =
+      Number.isFinite(suhu)
+        ? suhu.toFixed(1) + " °C"
+        : "--";
+
+    // KELEMBAPAN
+    $("vHum").textContent =
+      Number.isFinite(hum)
+        ? hum.toFixed(1) + " %"
+        : "--";
+
+    // CAHAYA
+    $("vLight").textContent =
+      Number.isFinite(cahaya)
+        ? cahaya.toFixed(1) + " %"
+        : "--";
+
+    // PIR
+    if (d.motion === 1 || d.motion === "1") {
+      $("vMotion").textContent = "TERDETEKSI";
+      setStatus("sMotion", [
+        "Ada Gerakan",
+        "warn"
+      ]);
+    } else if (d.motion === 0 || d.motion === "0") {
+      $("vMotion").textContent = "AMAN";
+      setStatus("sMotion", [
+        "Tidak Ada Gerakan",
+        "ok"
+      ]);
+    } else {
+      $("vMotion").textContent = "--";
+      $("sMotion").textContent = "";
+    }
+
+    // STATUS CAHAYA
+    if (Number.isFinite(cahaya)) {
       setStatus("sLight", statusCahaya(cahaya));
-      $("sTemp").textContent = ""; $("sHum").textContent = "";
+    }
 
+    // STATUS LED
+    const led = d.led;
+    $("vLed").textContent = led ?? "--";
+    $("vLed").className =
+      "value " + (led === "ON" ? "ok" : "");
+
+    // GRAFIK
+    if (Number.isFinite(suhu)) {
       tambahTitik(chartTemp, suhu);
-      tambahTitik(chartSoil, tanah);
+    }
 
-      $("updated").textContent = "Terakhir diperbarui: " + new Date().toLocaleTimeString("id-ID");
-    });
-  }
+    if (Number.isFinite(cahaya)) {
+      tambahTitik(chartLight, cahaya);
+    }
+    $("updated").textContent =
+      "Terakhir diperbarui: " +
+      new Date().toLocaleTimeString("id-ID");
+  }, (error) => {
+    $("updated").textContent =
+      "Gagal membaca Firebase: " + error.message;
+  });
+}
 </script>
 </body>
 </html>
